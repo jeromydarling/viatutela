@@ -1,3 +1,4 @@
+import { useEffect, useRef } from "react";
 import { Form, Link, useNavigation } from "react-router";
 import QRCode from "qrcode";
 import type { Route } from "./+types/adopt.animal";
@@ -9,6 +10,7 @@ import { newId } from "../../workers/lib/ids";
 import { emitEvent } from "../../workers/lib/integrations";
 import { sendAppEmail } from "../../workers/lib/email";
 import { sendSms } from "../../workers/lib/sms";
+import { clientIp, overRateLimit, submittedTooFast } from "../../workers/lib/abuse";
 import { ShareBar } from "../components/share-bar";
 import { CatDoodle, DogDoodle, HeartPawDoodle, PawDoodle } from "../components/doodles";
 
@@ -97,6 +99,14 @@ export async function action({ context, request, params }: Route.ActionArgs) {
   const f = await request.formData();
   // honeypot: real people leave this empty
   if (String(f.get("website") ?? "")) return { ok: true };
+
+  // form-timing trap + per-IP rate limit, same shape as /contact and
+  // /signup — silently accept so a bot never learns it was filtered
+  const renderedAt = Number(f.get("rendered_at") ?? "0");
+  const ip = clientIp(request);
+  if (submittedTooFast(renderedAt) || (await overRateLimit(env, "application_rl", ip, 5))) {
+    return { ok: true };
+  }
 
   const name = String(f.get("name") ?? "").trim();
   const email = String(f.get("email") ?? "").trim().toLowerCase();
@@ -189,6 +199,10 @@ const inputCls =
 export default function AdoptAnimal({ loaderData, actionData }: Route.ComponentProps) {
   const { org, animal, photos, videos, bonded, shareUrl, ogImage, qrSvg, tracking } = loaderData;
   const nav = useNavigation();
+  const stampRef = useRef<HTMLInputElement>(null);
+  useEffect(() => {
+    if (stampRef.current) stampRef.current.value = String(Date.now());
+  }, []);
   const Doodle = animal.species === "cat" ? CatDoodle : animal.species === "dog" ? DogDoodle : PawDoodle;
 
   const facts = [animal.breed ?? animal.species, animal.sex, ageLabel(animal.dob)].filter(Boolean).join(", ");
@@ -311,6 +325,7 @@ export default function AdoptAnimal({ loaderData, actionData }: Route.ComponentP
                 Ask about {String(animal.name)}
               </h2>
               <input type="text" name="website" tabIndex={-1} autoComplete="off" className="hidden" aria-hidden="true" />
+              <input ref={stampRef} type="hidden" name="rendered_at" defaultValue="" />
               <label className="block">
                 <span className="font-semibold text-sm">I'd like to…</span>
                 <select name="interest" className={inputCls}>
