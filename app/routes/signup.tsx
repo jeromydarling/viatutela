@@ -1,3 +1,4 @@
+import { useEffect, useRef } from "react";
 import { Form, Link, redirect, useActionData, useNavigation } from "react-router";
 import type { Route } from "./+types/signup";
 import { marketingMeta } from "../lib/seo";
@@ -9,6 +10,7 @@ import { hashPassword } from "../../workers/lib/password";
 import { sessionCookie } from "../../workers/lib/auth";
 import { seedNewOrg } from "../../workers/lib/onboarding";
 import { cloudflareContext } from "../cloudflare-context";
+import { clientIp, overRateLimit, submittedTooFast } from "../../workers/lib/abuse";
 
 export function meta(_: Route.MetaArgs) {
   return marketingMeta({
@@ -23,6 +25,15 @@ export async function action({ context, request }: Route.ActionArgs) {
   const { ctx } = context.get(cloudflareContext);
   const f = await request.formData();
   if (String(f.get("website") ?? "")) return { error: "Something went wrong." }; // honeypot
+
+  // form-timing trap + per-IP rate limit — a scripted flood of signups
+  // (seen in the wild: dozens of "Test" accounts an hour, each one
+  // emailing a real stranger's address a "welcome" it never asked for)
+  const renderedAt = Number(f.get("rendered_at") ?? "0");
+  const ip = clientIp(request);
+  if (submittedTooFast(renderedAt) || (await overRateLimit(env, "signup_rl", ip, 3))) {
+    return { error: "Something went wrong. Give it a moment and try again." };
+  }
 
   const orgName = String(f.get("org_name") ?? "").trim();
   const name = String(f.get("name") ?? "").trim();
@@ -69,6 +80,12 @@ const inputCls =
 export default function Signup() {
   const actionData = useActionData<typeof action>();
   const nav = useNavigation();
+  // stamp the real per-visitor load time on the client (the page can be
+  // edge-cached, so a server-rendered value would be stale for everyone)
+  const stampRef = useRef<HTMLInputElement>(null);
+  useEffect(() => {
+    if (stampRef.current) stampRef.current.value = String(Date.now());
+  }, []);
   return (
     <div>
       <SiteHeader />
@@ -82,6 +99,7 @@ export default function Signup() {
           </p>
           <Form method="post" className="mt-6 space-y-4">
             <input type="text" name="website" tabIndex={-1} autoComplete="off" className="hidden" aria-hidden="true" />
+            <input ref={stampRef} type="hidden" name="rendered_at" defaultValue="" />
             <label className="block">
               <span className="font-semibold text-sm">Your rescue's name *</span>
               <input name="org_name" required maxLength={120} placeholder="Sunny Meadow Rescue" className={inputCls} />

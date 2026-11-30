@@ -1,10 +1,11 @@
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { Form, Link } from "react-router";
 import type { Route } from "./+types/adopt";
 import { getEnv } from "../lib/auth.server";
 import { parseSeo } from "../lib/site.server";
 import { TrackingTags } from "../components/tracking";
 import { subscribeWaitlist } from "../../workers/lib/waitlist";
+import { clientIp, overRateLimit, submittedTooFast } from "../../workers/lib/abuse";
 import {
   EMPTY_FILTER,
   FILTERS_APPEAR_AT,
@@ -51,6 +52,11 @@ export async function action({ context, request, params }: Route.ActionArgs) {
   const f = await request.formData();
   if (String(f.get("website") ?? "")) return { waitlist: true }; // honeypot
   if (String(f.get("intent")) !== "waitlist") return null;
+  const renderedAt = Number(f.get("rendered_at") ?? "0");
+  const ip = clientIp(request);
+  if (submittedTooFast(renderedAt) || (await overRateLimit(env, "waitlist_rl", ip, 5))) {
+    return { waitlist: true };
+  }
   const org = await env.DB.prepare(`SELECT id FROM orgs WHERE slug = ?`).bind(params.slug).first<{ id: string }>();
   if (!org) return null;
   const ok = await subscribeWaitlist(env, {
@@ -242,6 +248,10 @@ function FilterableAnimals({ animals, orgSlug }: { animals: PortalAnimal[]; orgS
 export default function AdoptPortal({ loaderData, actionData }: Route.ComponentProps) {
   const { org, animals, tracking } = loaderData;
   const wl = actionData as { waitlist?: boolean; waitlistError?: string } | undefined;
+  const stampRef = useRef<HTMLInputElement>(null);
+  useEffect(() => {
+    if (stampRef.current) stampRef.current.value = String(Date.now());
+  }, []);
   return (
     <div>
       <TrackingTags tracking={tracking} />
@@ -304,6 +314,7 @@ export default function AdoptPortal({ loaderData, actionData }: Route.ComponentP
             <Form method="post" className="mt-4 flex flex-wrap gap-2">
               <input type="hidden" name="intent" value="waitlist" />
               <input type="text" name="website" tabIndex={-1} autoComplete="off" className="hidden" aria-hidden="true" />
+              <input ref={stampRef} type="hidden" name="rendered_at" defaultValue="" />
               <input name="name" placeholder="Your name" className="flex-1 min-w-32 rounded-xl border-2 border-cream bg-cream px-3 py-2.5 text-sm focus:border-meadow outline-none" />
               <input name="email" type="email" required placeholder="you@example.com" className="flex-1 min-w-44 rounded-xl border-2 border-cream bg-cream px-3 py-2.5 text-sm focus:border-meadow outline-none" />
               <select name="species" className="rounded-xl border-2 border-cream bg-cream px-3 py-2.5 text-sm focus:border-meadow outline-none">
