@@ -10,8 +10,16 @@ describe("submittedTooFast", () => {
     expect(submittedTooFast(Date.now() - 5000)).toBe(false);
   });
 
-  it("never penalizes a missing stamp", () => {
+  it("never penalizes a missing stamp by default", () => {
     expect(submittedTooFast(0)).toBe(false);
+  });
+
+  it("flags a missing stamp when the stamp is required", () => {
+    expect(submittedTooFast(0, { requireStamp: true })).toBe(true);
+  });
+
+  it("still allows a normal fill time when the stamp is required", () => {
+    expect(submittedTooFast(Date.now() - 5000, { requireStamp: true })).toBe(false);
   });
 });
 

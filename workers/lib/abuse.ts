@@ -4,13 +4,22 @@
  * client-stamped render time — a real person takes a few seconds to
  * fill a form; a stamp that's PRESENT but sub-second is a script).
  *
- * A missing stamp (no-JS, a cached prefetch) is never penalized on its
- * own — only an impossibly fast one counts against the submitter.
+ * By default a missing stamp (no-JS, a cached prefetch) is never
+ * penalized on its own — only an impossibly fast one counts against the
+ * submitter. Pass `requireStamp: true` on a form whose destination is
+ * JS-only anyway (e.g. signup, which leads straight into the app's
+ * dashboard) — there, a raw scripted POST with no stamp at all is the
+ * actual bot signature worth catching, not a real degraded-JS visitor.
  */
 
-/** True if `rendered_at` shows the form was submitted suspiciously fast. */
-export function submittedTooFast(renderedAt: number, minMs = 1500): boolean {
-  return renderedAt > 0 && Date.now() - renderedAt < minMs;
+/** True if `rendered_at` is missing (when required) or suspiciously fast. */
+export function submittedTooFast(
+  renderedAt: number,
+  opts: { minMs?: number; requireStamp?: boolean } = {},
+): boolean {
+  const { minMs = 1500, requireStamp = false } = opts;
+  if (renderedAt <= 0) return requireStamp;
+  return Date.now() - renderedAt < minMs;
 }
 
 /**
