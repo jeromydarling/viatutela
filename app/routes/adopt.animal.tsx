@@ -101,10 +101,12 @@ export async function action({ context, request, params }: Route.ActionArgs) {
   if (String(f.get("website") ?? "")) return { ok: true };
 
   // form-timing trap + per-IP rate limit, same shape as /contact and
-  // /signup — silently accept so a bot never learns it was filtered
+  // /signup — silently accept so a bot never learns it was filtered.
+  // requireStamp: true — the bot actively hitting every public form on
+  // this site never loads/runs the page, so it never has a stamp at all.
   const renderedAt = Number(f.get("rendered_at") ?? "0");
   const ip = clientIp(request);
-  if (submittedTooFast(renderedAt) || (await overRateLimit(env, "application_rl", ip, 5))) {
+  if (submittedTooFast(renderedAt, { requireStamp: true }) || (await overRateLimit(env, "application_rl", ip, 5))) {
     return { ok: true };
   }
 
