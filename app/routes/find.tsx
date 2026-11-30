@@ -1,3 +1,4 @@
+import { useEffect, useRef } from "react";
 import { Form, Link, useSearchParams } from "react-router";
 import type { Route } from "./+types/find";
 import { getEnv } from "../lib/auth.server";
@@ -6,6 +7,7 @@ import { ageGroup } from "../../workers/lib/animal-filter";
 import { US_STATES, findLaunched, subscribeAdoptAlert } from "../../workers/lib/adopt-alerts";
 import { SiteHeader, SiteFooter } from "../components/site";
 import { BirdDoodle, CatDoodle, DogDoodle, PawDoodle } from "../components/doodles";
+import { clientIp, overRateLimit, submittedTooFast } from "../../workers/lib/abuse";
 
 export function meta({ loaderData }: Route.MetaArgs) {
   const out = marketingMeta({
@@ -86,6 +88,11 @@ export async function action({ context, request }: Route.ActionArgs) {
   const f = await request.formData();
   if (String(f.get("website") ?? "")) return { alert: true }; // honeypot
   if (String(f.get("intent")) !== "alert") return null;
+  const renderedAt = Number(f.get("rendered_at") ?? "0");
+  const ip = clientIp(request);
+  if (submittedTooFast(renderedAt, { requireStamp: true }) || (await overRateLimit(env, "alert_rl", ip, 5))) {
+    return { alert: true };
+  }
   const ok = await subscribeAdoptAlert(env, {
     email: String(f.get("email") ?? ""),
     species: String(f.get("alert_species") ?? "any"),
@@ -103,6 +110,10 @@ export default function Find({ loaderData, actionData }: Route.ComponentProps) {
   const launched = "launched" in loaderData ? loaderData.launched : false;
   const [params] = useSearchParams();
   const a = actionData as { alert?: boolean; alertError?: string } | undefined;
+  const stampRef = useRef<HTMLInputElement>(null);
+  useEffect(() => {
+    if (stampRef.current) stampRef.current.value = String(Date.now());
+  }, []);
 
   return (
     <div className="min-h-screen bg-cream">
@@ -219,6 +230,7 @@ export default function Find({ loaderData, actionData }: Route.ComponentProps) {
             <Form method="post" className="mt-4 grid sm:grid-cols-2 gap-2">
               <input type="hidden" name="intent" value="alert" />
               <input name="website" className="hidden" tabIndex={-1} autoComplete="off" />
+              <input ref={stampRef} type="hidden" name="rendered_at" defaultValue="" />
               <input name="email" type="email" required placeholder="you@example.com *" className="rounded-xl border-2 border-cream bg-cream px-3 py-2 sm:col-span-2 focus:border-meadow outline-none" />
               <select name="alert_species" className={selectCls}>
                 <option value="any">Any species</option>

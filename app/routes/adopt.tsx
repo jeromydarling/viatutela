@@ -54,7 +54,7 @@ export async function action({ context, request, params }: Route.ActionArgs) {
   if (String(f.get("intent")) !== "waitlist") return null;
   const renderedAt = Number(f.get("rendered_at") ?? "0");
   const ip = clientIp(request);
-  if (submittedTooFast(renderedAt) || (await overRateLimit(env, "waitlist_rl", ip, 5))) {
+  if (submittedTooFast(renderedAt, { requireStamp: true }) || (await overRateLimit(env, "waitlist_rl", ip, 5))) {
     return { waitlist: true };
   }
   const org = await env.DB.prepare(`SELECT id FROM orgs WHERE slug = ?`).bind(params.slug).first<{ id: string }>();

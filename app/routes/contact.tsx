@@ -6,6 +6,7 @@ import { marketingMeta } from "../lib/seo";
 import { sendAppEmail } from "../../workers/lib/email";
 import { SiteHeader, SiteFooter } from "../components/site";
 import { HeartPawDoodle } from "../components/doodles";
+import { clientIp, overRateLimit, submittedTooFast } from "../../workers/lib/abuse";
 
 const CONTACT_EMAIL = "gardener@thecros.app";
 
@@ -38,22 +39,16 @@ export async function action({ context, request }: Route.ActionArgs) {
   }
 
   // form-timing trap: humans take a few seconds to fill three fields; a
-  // stamp that's PRESENT but sub-2s is a bot. A missing stamp (no-JS, or
-  // a cached prefetch) is NOT penalized — the content scorer covers those.
+  // stamp that's PRESENT but sub-2s is a bot. requireStamp: true because a
+  // generic form-spraying bot that never loads/runs the page — the thing
+  // actually hitting this form in volume — has no stamp at all; a content
+  // score alone doesn't catch a one-word "Test" message.
   const renderedAt = Number(f.get("rendered_at") ?? "0");
-  const tooFast = renderedAt > 0 && Date.now() - renderedAt < 2000;
+  const tooFast = submittedTooFast(renderedAt, { minMs: 2000, requireStamp: true });
 
   // per-IP rate limit: a person sends one message, not ten
-  const ip = request.headers.get("CF-Connecting-IP") ?? "unknown";
-  let overLimit = false;
-  try {
-    const key = `contact_rl:${ip}:${Math.floor(Date.now() / 3_600_000)}`;
-    const n = Number((await env.CONFIG.get(key)) ?? "0") + 1;
-    overLimit = n > 3;
-    await env.CONFIG.put(key, String(n), { expirationTtl: 3600 });
-  } catch {
-    // KV hiccup never blocks a real message
-  }
+  const ip = clientIp(request);
+  const overLimit = await overRateLimit(env, "contact_rl", ip, 3);
 
   const { isSpam, scoreSpam } = await import("../../workers/lib/spam");
   const spam = scoreSpam({ name, email, message });
