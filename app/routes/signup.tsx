@@ -28,10 +28,14 @@ export async function action({ context, request }: Route.ActionArgs) {
 
   // form-timing trap + per-IP rate limit — a scripted flood of signups
   // (seen in the wild: dozens of "Test" accounts an hour, each one
-  // emailing a real stranger's address a "welcome" it never asked for)
+  // emailing a real stranger's address a "welcome" it never asked for).
+  // requireStamp: true because a raw scripted POST with no rendered_at
+  // at all — not just a too-fast one — is exactly what a bot that never
+  // loads/runs the page looks like, and signup leads straight into a
+  // JS-only dashboard anyway, so there's no real no-JS visitor to protect.
   const renderedAt = Number(f.get("rendered_at") ?? "0");
   const ip = clientIp(request);
-  if (submittedTooFast(renderedAt) || (await overRateLimit(env, "signup_rl", ip, 3))) {
+  if (submittedTooFast(renderedAt, { requireStamp: true }) || (await overRateLimit(env, "signup_rl", ip, 3))) {
     return { error: "Something went wrong. Give it a moment and try again." };
   }
 
